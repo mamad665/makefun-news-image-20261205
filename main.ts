@@ -40,11 +40,26 @@ function pngSize(bytes: Buffer): { width: number; height: number } | null {
   return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
 }
 
+/**
+ * True when the PNG ends with its IEND chunk. The gate takes only a whole
+ * image, so a truncated file whose header still reads must be reported
+ * here rather than copied through as if it were fine.
+ */
+function pngIsWhole(bytes: Buffer): boolean {
+  // IEND is a 12-byte chunk: length 0, the type "IEND", and its CRC.
+  if (bytes.length < 12) return false;
+  const tail = bytes.subarray(bytes.length - 12);
+  return tail.readUInt32BE(0) === 0 && tail.toString('ascii', 4, 8) === 'IEND';
+}
+
 /** Every gate limit the picture is past, as human-readable lines. Empty when it passes. */
 function gateProblems(bytes: Buffer): string[] {
   const problems: string[] = [];
   if (bytes.length > MAX_BYTES) {
     problems.push(`image.png is ${bytes.length} bytes (max ${MAX_BYTES})`);
+  }
+  if (pngSize(bytes) !== null && !pngIsWhole(bytes)) {
+    problems.push('image.png has no closing IEND chunk (truncated PNG)');
   }
   const size = pngSize(bytes);
   if (size === null) {
